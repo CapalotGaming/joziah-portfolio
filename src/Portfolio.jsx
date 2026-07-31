@@ -27,7 +27,7 @@ function useIsTouch() {
   return t;
 }
 
-/* ─── Galaxy Star Canvas ─── */
+/* ─── Galaxy Star Canvas (mobile-optimized) ─── */
 function GalaxyField() {
   const canvasRef = useRef(null);
   const mouse = useRef({ x: -9999, y: -9999 });
@@ -38,81 +38,90 @@ function GalaxyField() {
   useEffect(() => {
     const canvas = canvasRef.current; if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    let w, h, dpr;
+    const isMobile = window.innerWidth < 768 || "ontouchstart" in window;
+    let w, h;
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       w = window.innerWidth; h = window.innerHeight;
       canvas.width = w * dpr; canvas.height = h * dpr;
       canvas.style.width = w + "px"; canvas.style.height = h + "px";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.min(Math.floor((w * h) / 2500), 400);
+      const count = isMobile ? Math.min(Math.floor((w * h) / 8000), 80) : Math.min(Math.floor((w * h) / 2500), 350);
       starsRef.current = Array.from({ length: count }, () => {
         const layer = Math.random();
         return {
           x: Math.random() * w, y: Math.random() * h,
-          r: layer < 0.6 ? Math.random() * 0.7 + 0.2 : layer < 0.9 ? Math.random() * 1.1 + 0.5 : Math.random() * 1.8 + 1,
-          baseAlpha: layer < 0.6 ? Math.random() * 0.25 + 0.08 : Math.random() * 0.5 + 0.2,
-          speed: layer < 0.6 ? 0.015 : 0.04,
-          twinkle: Math.random() * 0.018 + 0.003, offset: Math.random() * Math.PI * 2,
-          hue: Math.random() > 0.88 ? (Math.random() > 0.5 ? 260 : 210) : 0,
-          sat: Math.random() > 0.88 ? 60 + Math.random() * 30 : 0,
+          r: layer < 0.7 ? Math.random() * 0.8 + 0.3 : Math.random() * 1.4 + 0.6,
+          baseAlpha: layer < 0.7 ? Math.random() * 0.3 + 0.1 : Math.random() * 0.5 + 0.25,
+          speed: isMobile ? 0.008 : (layer < 0.6 ? 0.015 : 0.04),
+          twinkle: Math.random() * 0.015 + 0.003, offset: Math.random() * Math.PI * 2,
+          hue: Math.random() > 0.9 ? (Math.random() > 0.5 ? 260 : 210) : 0,
+          sat: Math.random() > 0.9 ? 70 : 0,
         };
       });
     };
     const onMove = (e) => { mouse.current = { x: e.clientX, y: e.clientY }; };
-    const draw = () => {
+    let lastDraw = 0;
+    const targetInterval = isMobile ? 33 : 16; // 30fps mobile, 60fps desktop
+    const draw = (timestamp) => {
+      if (timestamp - lastDraw < targetInterval) { requestAnimationFrame(draw); return; }
+      lastDraw = timestamp;
       ctx.clearRect(0, 0, w, h);
       const t = frameRef.current++;
       const mx = mouse.current.x, my = mouse.current.y;
       for (const s of starsRef.current) {
         const tw = Math.sin(t * s.twinkle + s.offset) * 0.35 + 0.65;
         let alpha = s.baseAlpha * tw, r = s.r;
-        const dx = mx - s.x, dy = my - s.y, dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 180) { const f = 1 - dist / 180; alpha = Math.min(alpha + f * 0.6, 1); r += f * 2; }
+        if (!isMobile) {
+          const dx = mx - s.x, dy = my - s.y, dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 180) { const f = 1 - dist / 180; alpha = Math.min(alpha + f * 0.6, 1); r += f * 2; }
+        }
         s.x += Math.sin(t * 0.0003 + s.offset) * s.speed;
         if (s.x < -4) s.x = w + 4; if (s.x > w + 4) s.x = -4;
-        if (alpha < 0.01) continue;
-        if (r > 1.4) { ctx.shadowBlur = r * 3.5; ctx.shadowColor = s.hue ? `hsla(${s.hue},${s.sat}%,75%,0.5)` : "rgba(255,255,255,0.4)"; }
+        if (alpha < 0.02) continue;
+        // No shadowBlur on mobile — huge perf killer
+        if (!isMobile && r > 1.4) { ctx.shadowBlur = r * 3; ctx.shadowColor = s.hue ? `hsla(${s.hue},${s.sat}%,75%,0.4)` : "rgba(255,255,255,0.3)"; }
         ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
         ctx.fillStyle = s.hue ? `hsla(${s.hue},${s.sat}%,80%,${alpha})` : `rgba(255,255,255,${alpha})`;
         ctx.fill();
-        if (r > 2.2) {
-          ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.12})`; ctx.lineWidth = 0.5;
-          ctx.beginPath(); ctx.moveTo(s.x - r * 3, s.y); ctx.lineTo(s.x + r * 3, s.y); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(s.x, s.y - r * 3); ctx.lineTo(s.x, s.y + r * 3); ctx.stroke();
+        if (!isMobile) ctx.shadowBlur = 0;
+      }
+      // Shooting stars — desktop only
+      if (!isMobile) {
+        if (Math.random() < 0.003 && shootRef.current.length < 2) {
+          shootRef.current.push({ x: Math.random() * w * 0.6, y: Math.random() * h * 0.3, vx: 5 + Math.random() * 4, vy: 2 + Math.random() * 2, life: 1, decay: 0.012 + Math.random() * 0.008 });
         }
-        ctx.shadowBlur = 0;
-      }
-      if (Math.random() < 0.003 && shootRef.current.length < 2) {
-        shootRef.current.push({ x: Math.random() * w * 0.6, y: Math.random() * h * 0.3, vx: 5 + Math.random() * 4, vy: 2 + Math.random() * 2, life: 1, decay: 0.012 + Math.random() * 0.008 });
-      }
-      for (let i = shootRef.current.length - 1; i >= 0; i--) {
-        const sh = shootRef.current[i]; sh.x += sh.vx; sh.y += sh.vy; sh.life -= sh.decay;
-        if (sh.life <= 0) { shootRef.current.splice(i, 1); continue; }
-        const grad = ctx.createLinearGradient(sh.x, sh.y, sh.x - sh.vx * 12 * sh.life, sh.y - sh.vy * 12 * sh.life);
-        grad.addColorStop(0, `rgba(255,255,255,${sh.life * 0.9})`); grad.addColorStop(0.3, `rgba(167,139,250,${sh.life * 0.5})`); grad.addColorStop(1, "rgba(109,40,217,0)");
-        ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(sh.x - sh.vx * 12 * sh.life, sh.y - sh.vy * 12 * sh.life);
-        ctx.strokeStyle = grad; ctx.lineWidth = 2 * sh.life; ctx.stroke();
-        ctx.beginPath(); ctx.arc(sh.x, sh.y, 2 * sh.life, 0, Math.PI * 2); ctx.fillStyle = `rgba(255,255,255,${sh.life})`; ctx.fill();
+        for (let i = shootRef.current.length - 1; i >= 0; i--) {
+          const sh = shootRef.current[i]; sh.x += sh.vx; sh.y += sh.vy; sh.life -= sh.decay;
+          if (sh.life <= 0) { shootRef.current.splice(i, 1); continue; }
+          const grad = ctx.createLinearGradient(sh.x, sh.y, sh.x - sh.vx * 12 * sh.life, sh.y - sh.vy * 12 * sh.life);
+          grad.addColorStop(0, `rgba(255,255,255,${sh.life * 0.9})`); grad.addColorStop(0.3, `rgba(167,139,250,${sh.life * 0.5})`); grad.addColorStop(1, "rgba(109,40,217,0)");
+          ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(sh.x - sh.vx * 12 * sh.life, sh.y - sh.vy * 12 * sh.life);
+          ctx.strokeStyle = grad; ctx.lineWidth = 2 * sh.life; ctx.stroke();
+          ctx.beginPath(); ctx.arc(sh.x, sh.y, 2 * sh.life, 0, Math.PI * 2); ctx.fillStyle = `rgba(255,255,255,${sh.life})`; ctx.fill();
+        }
       }
       requestAnimationFrame(draw);
     };
     resize();
     window.addEventListener("resize", resize);
-    window.addEventListener("mousemove", onMove, { passive: true });
+    if (!isMobile) window.addEventListener("mousemove", onMove, { passive: true });
     requestAnimationFrame(draw);
     return () => { window.removeEventListener("resize", resize); window.removeEventListener("mousemove", onMove); };
   }, []);
   return <canvas ref={canvasRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 0 }} />;
 }
 
-/* ─── Nebula ─── */
+/* ─── Nebula (no blur() on mobile — uses wider, softer gradients instead) ─── */
 function Nebula() {
+  const isTouch = useIsTouch();
+  const blur = isTouch ? "none" : "blur(80px)";
+  const spread = isTouch ? "45%" : "60%";
   return (
     <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 0, overflow: "hidden" }}>
-      <div style={{ position: "absolute", top: "-15%", right: "-10%", width: "55vw", height: "55vw", maxWidth: 800, borderRadius: "50%", background: `radial-gradient(ellipse,${G.nebula1}10 0%,${G.nebula2}05 35%,transparent 60%)`, filter: "blur(80px)" }} />
-      <div style={{ position: "absolute", top: "45%", left: "-12%", width: "45vw", height: "45vw", maxWidth: 700, borderRadius: "50%", background: `radial-gradient(ellipse,${G.nebula4}08 0%,transparent 55%)`, filter: "blur(90px)" }} />
-      <div style={{ position: "absolute", bottom: "-8%", right: "15%", width: "35vw", height: "35vw", maxWidth: 550, borderRadius: "50%", background: `radial-gradient(ellipse,${G.nebula5}06 0%,transparent 55%)`, filter: "blur(80px)" }} />
+      <div style={{ position: "absolute", top: "-15%", right: "-10%", width: isTouch ? "70vw" : "55vw", height: isTouch ? "70vw" : "55vw", maxWidth: 800, borderRadius: "50%", background: `radial-gradient(ellipse,${G.nebula1}${isTouch ? "08" : "10"} 0%,${G.nebula2}04 35%,transparent ${spread})`, filter: blur }} />
+      <div style={{ position: "absolute", top: "45%", left: "-12%", width: isTouch ? "60vw" : "45vw", height: isTouch ? "60vw" : "45vw", maxWidth: 700, borderRadius: "50%", background: `radial-gradient(ellipse,${G.nebula4}06 0%,transparent ${spread})`, filter: blur }} />
+      <div style={{ position: "absolute", bottom: "-8%", right: "15%", width: isTouch ? "50vw" : "35vw", height: isTouch ? "50vw" : "35vw", maxWidth: 550, borderRadius: "50%", background: `radial-gradient(ellipse,${G.nebula5}04 0%,transparent ${spread})`, filter: blur }} />
     </div>
   );
 }
@@ -145,15 +154,16 @@ function Cursor() {
   );
 }
 
-/* ─── 3D Logo ─── */
+/* ─── 3D Logo (mobile: CSS animation, no RAF; desktop: mouse-tracking) ─── */
 function GalaxyLogo({ compact }) {
   const isTouch = useIsTouch();
   const ref = useRef(null);
   const [rot, setRot] = useState({ x: 0, y: 0 });
   const autoRef = useRef(0), hovRef = useRef(false), rafRef = useRef(null);
   useEffect(() => {
+    if (isTouch) return; // Mobile uses pure CSS animation — no JS loop
     const tick = () => {
-      if (!hovRef.current || isTouch) { autoRef.current += 0.35; setRot({ x: Math.sin(autoRef.current * 0.012) * 10, y: autoRef.current }); }
+      if (!hovRef.current) { autoRef.current += 0.35; setRot({ x: Math.sin(autoRef.current * 0.012) * 10, y: autoRef.current }); }
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
@@ -166,26 +176,34 @@ function GalaxyLogo({ compact }) {
     setRot({ x: -((e.clientY - r.top - r.height / 2) / (r.height / 2)) * 22, y: ((e.clientX - r.left - r.width / 2) / (r.width / 2)) * 22 + autoRef.current });
   }, [isTouch]);
   const face = (transform, bg) => ({ position: "absolute", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", backfaceVisibility: "hidden", transform, background: bg, border: `1px solid ${G.accent}15` });
-  const sz = compact ? 100 : 105;
-  const fs = compact ? "clamp(36px,6vw,56px)" : "clamp(50px,8vw,84px)";
+  const sz = compact ? 80 : (isTouch ? 85 : 105);
+  const fs = compact ? "clamp(36px,6vw,56px)" : "clamp(44px,8vw,84px)";
 
   return (
     <div ref={ref} onMouseEnter={() => { hovRef.current = true; }} onMouseLeave={() => { hovRef.current = false; }} onMouseMove={onMove}
-      style={{ width: "100%", maxWidth: compact ? 220 : 380, aspectRatio: "1", perspective: 800, margin: "0 auto" }}>
-      <div style={{ width: "62%", height: "62%", margin: "19%", position: "relative", transformStyle: "preserve-3d", transform: `rotateX(${rot.x}deg) rotateY(${rot.y}deg)`, transition: hovRef.current && !isTouch ? "none" : "transform 0.06s linear" }}>
-        <div style={{ position: "absolute", inset: "-30%", borderRadius: "50%", background: `radial-gradient(circle,${G.nebula2}1a 0%,transparent 60%)`, filter: "blur(40px)", transform: "translateZ(-50px)" }} />
+      style={{ width: "100%", maxWidth: compact ? 220 : (isTouch ? 260 : 380), aspectRatio: "1", perspective: isTouch ? 600 : 800, margin: "0 auto" }}>
+      <div style={{
+        width: "62%", height: "62%", margin: "19%", position: "relative", transformStyle: "preserve-3d",
+        ...(isTouch
+          ? { animation: "spinLogo 20s linear infinite" }
+          : { transform: `rotateX(${rot.x}deg) rotateY(${rot.y}deg)`, transition: hovRef.current ? "none" : "transform 0.06s linear" }
+        ),
+      }}>
+        {/* No blur glow on mobile */}
+        {!isTouch && <div style={{ position: "absolute", inset: "-30%", borderRadius: "50%", background: `radial-gradient(circle,${G.nebula2}1a 0%,transparent 60%)`, filter: "blur(40px)", transform: "translateZ(-50px)" }} />}
         <div style={face(`translateZ(${sz}px)`, `linear-gradient(135deg,#000f,${G.surface}e0)`)}>
-          <span style={{ fontFamily: "'Inter',system-ui,sans-serif", fontWeight: 900, fontSize: fs, fontStyle: "italic", letterSpacing: "-0.04em", background: `linear-gradient(135deg,#fff,${G.accentBright},${G.accent},${G.pink})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", filter: `drop-shadow(0 0 20px ${G.nebula2}80)` }}>JL</span>
+          <span style={{ fontFamily: "'Inter',system-ui,sans-serif", fontWeight: 900, fontSize: fs, fontStyle: "italic", letterSpacing: "-0.04em", background: `linear-gradient(135deg,#fff,${G.accentBright},${G.accent},${G.pink})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", ...(isTouch ? {} : { filter: `drop-shadow(0 0 20px ${G.nebula2}80)` }) }}>JL</span>
         </div>
         <div style={face(`rotateY(180deg) translateZ(${sz}px)`, `linear-gradient(135deg,${G.surface}e0,#000f)`)}>
-          <span style={{ fontFamily: "'Inter',system-ui,sans-serif", fontWeight: 900, fontSize: fs, fontStyle: "italic", letterSpacing: "-0.04em", background: `linear-gradient(135deg,${G.pink},${G.accent},${G.cyan})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", filter: `drop-shadow(0 0 20px ${G.nebula5}80)` }}>JL</span>
+          <span style={{ fontFamily: "'Inter',system-ui,sans-serif", fontWeight: 900, fontSize: fs, fontStyle: "italic", letterSpacing: "-0.04em", background: `linear-gradient(135deg,${G.pink},${G.accent},${G.cyan})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", ...(isTouch ? {} : { filter: `drop-shadow(0 0 20px ${G.nebula5}80)` }) }}>JL</span>
         </div>
         {[`rotateY(90deg) translateZ(${sz}px)`, `rotateY(-90deg) translateZ(${sz}px)`, `rotateX(90deg) translateZ(${sz}px)`, `rotateX(-90deg) translateZ(${sz}px)`].map((t, i) => (
           <div key={i} style={face(t, `linear-gradient(180deg,${G.nebula1}15,transparent)`)} />
         ))}
+        {/* Orbital rings — only 1 on mobile, 2 on desktop */}
         <div style={{ position: "absolute", inset: "-20%", border: `1px solid ${G.accent}15`, borderRadius: "50%", transform: "rotateX(72deg) rotateZ(25deg)", animation: "spin 10s linear infinite" }} />
-        <div style={{ position: "absolute", inset: "-30%", border: `1px solid ${G.nebula4}0c`, borderRadius: "50%", transform: "rotateX(58deg) rotateZ(-35deg)", animation: "spin 14s linear infinite reverse" }} />
-        {!compact && <text style={{ position: "absolute", bottom: "-16%", left: "50%", transform: "translateX(-50%) translateZ(30px)", whiteSpace: "nowrap", fontFamily: "'Georgia',serif", fontStyle: "italic", fontSize: "clamp(16px,2.2vw,26px)", color: G.accent, opacity: 0.45, filter: `drop-shadow(0 0 8px ${G.accent}40)` }}>Joziah Lopez</text>}
+        {!isTouch && <div style={{ position: "absolute", inset: "-30%", border: `1px solid ${G.nebula4}0c`, borderRadius: "50%", transform: "rotateX(58deg) rotateZ(-35deg)", animation: "spin 14s linear infinite reverse" }} />}
+        {!compact && !isTouch && <text style={{ position: "absolute", bottom: "-16%", left: "50%", transform: "translateX(-50%) translateZ(30px)", whiteSpace: "nowrap", fontFamily: "'Georgia',serif", fontStyle: "italic", fontSize: "clamp(16px,2.2vw,26px)", color: G.accent, opacity: 0.45, filter: `drop-shadow(0 0 8px ${G.accent}40)` }}>Joziah Lopez</text>}
       </div>
     </div>
   );
@@ -790,6 +808,7 @@ export default function Portfolio() {
         input,textarea{-webkit-appearance:none;appearance:none}
         input:focus,textarea:focus{outline:none;border-color:${G.accent}!important;box-shadow:0 0 0 3px ${G.accent}22!important}
         @keyframes spin{to{transform:rotate(360deg)}}
+        @keyframes spinLogo{to{transform:rotateY(360deg)}}
         @keyframes orbitDot{0%{transform:rotate(0deg) translateX(110px)}100%{transform:rotate(360deg) translateX(110px)}}
         @keyframes holoShift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
         @keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
@@ -813,10 +832,12 @@ export default function Portfolio() {
           *{animation-duration:0.01ms!important;transition-duration:0.01ms!important}
         }
 
-        /* Touch-friendly tap targets */
+        /* Touch-friendly tap targets + GPU acceleration */
         @media(pointer:coarse){
           button,a{min-height:44px;min-width:44px}
           input,textarea{font-size:16px!important}
+          *{-webkit-tap-highlight-color:transparent}
+          canvas{will-change:auto}
         }
       `}</style>
 
